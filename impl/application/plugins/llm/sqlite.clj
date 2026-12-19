@@ -676,7 +676,9 @@
                   :output_tokens (or (:output_tokens usage) (:completion_tokens usage))
                   :cached_tokens (or (:cached_tokens usage) (get-in usage [:prompt_tokens_details :cached_tokens])
                                      (:cache_read_input_tokens usage))
-                  :cache_write_tokens (or (:cache_write_tokens usage) (:cache_creation_input_tokens usage))
+                  :cache_write_tokens (or (:cache_write_tokens usage)
+                                          (get-in usage [:prompt_tokens_details :cache_write_tokens])
+                                          (:cache_creation_input_tokens usage))
                   :reasoning_tokens (or (:reasoning_tokens usage) (:thought_tokens usage)
                                         (get-in usage [:completion_tokens_details :reasoning_tokens]))}]
       (into {} (filter (comp nat-int? val)) counts))))

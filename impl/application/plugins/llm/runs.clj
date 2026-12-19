@@ -98,9 +98,19 @@
   {:message (cond-> {:role "tool" :tool_call_id (:id call) :content (write-json (dissoc result :image-url :terminal-reply))}
               (:image-url result) (assoc :image-url (:image-url result)))})
 
+(defn- tool-call-name [call]
+  (or (get-in call [:function :name])
+      (get-in call [:custom :name])))
+
+(defn- tool-call-raw-input [call]
+  (if (= "custom" (:type call))
+    (or (get-in call [:custom :input]) "")
+    (or (get-in call [:function :arguments]) "")))
+
 (defn- tool-event [call result]
   (let [{:keys [tool-outcome]} (threads-api)]
-    (assoc (tool-outcome result) :type :tool :id (:id call) :name (get-in call [:function :name]))))
+    (assoc (tool-outcome result) :type :tool :id (:id call)
+           :name (tool-call-name call))))
 
 (defn- run-tool [tool argv stopped? call-site]
   (let [{:keys [checked-outcome empty-result]} (threads-api)]
@@ -118,10 +128,12 @@
 
 (defn- invoke-tool [catalog call stopped? notify! call-site]
   (let [{:keys [empty-result]} (threads-api)
-        {:keys [name arguments]} (:function call)]
+        custom? (= "custom" (:type call))
+        name (tool-call-name call)
+        arguments (if custom? (get-in call [:custom :input]) (get-in call [:function :arguments]))]
     (if-let [tool (get catalog name)]
       (try
-        (let [argv (tool-argv tool arguments)]
+        (let [argv (if custom? [arguments] (tool-argv tool arguments))]
           (notify! (tool-event call {:status "running"}))
           (if (stopped?)
             (empty-result "skipped" "The turn stopped before launch.")
@@ -473,8 +485,8 @@
 (def ^:private storm-window-size 8)
 
 (defn- canonical-call-signature [call]
-  (let [nm (get-in call [:function :name])
-        raw (or (get-in call [:function :arguments]) "")
+  (let [nm (tool-call-name call)
+        raw (tool-call-raw-input call)
         norm (try
                (let [parsed (read-json raw)]
                  (if (map? parsed) (write-json (into (sorted-map) parsed)) raw))
@@ -570,7 +582,7 @@
                              :store (:chat/store context)
                              :thread-id (:chat/thread-id context)
                              :message-id (:id entry)
-                             :tool-name (get-in call [:function :name])
+                             :tool-name (tool-call-name call)
                              :docs (vec docs)})
             (catch Throwable t
               (when (instance? VirtualMachineError t) (throw t))
@@ -602,7 +614,7 @@
                                   :catalog catalog}
                                  (:chat/subagent-meta context)))
          parallel-ro? (fn [call]
-                        (let [tool (get catalog (get-in call [:function :name]))]
+                        (let [tool (get catalog (tool-call-name call))]
                           (and (true? (:read-only? tool))
                                (not (true? (:barrier? tool)))
                                (not (true? (:terminal? tool))))))
@@ -610,7 +622,7 @@
          (fn [call]
            (when (and check-remote-cancel! (not (stopped?)))
              (check-remote-cancel! false))
-           (let [tool (get catalog (get-in call [:function :name]))
+           (let [tool (get catalog (tool-call-name call))
                  call-site (make-call-site call)
                  result (cond
                           @barrier-hit?
@@ -626,7 +638,7 @@
                               (do
                                 (notify! {:type :tool-withheld
                                           :id (:id call)
-                                          :name (get-in call [:function :name])
+                                          :name (tool-call-name call)
                                           :reason (:reason withheld)})
                                 (empty-result "withheld" (:message withheld)))
                               (let [res (invoke-tool catalog call stopped? notify! call-site)]
@@ -810,7 +822,7 @@
                                (if-not (seq blocks)
                                  ms
                                  (let [joined (str/join "\n\n" blocks)]
-                                   (if (and (seq ms) (= "system" (:role (first ms))))
+                                   (if (and (seq ms) (#{"system" "developer"} (:role (first ms))))
                                      (update-in ms [0 :content]
                                                 #(if (str/blank? %) joined (str % "\n\n" joined)))
                                      (into [{:role "system" :content joined}] ms)))))

@@ -228,14 +228,22 @@
 ;; ---- Tool call batches ----
 
 ;; A batch is one assistant message followed by one tool message per call, in order.
+(defn- valid-tool-call? [{:keys [id type function custom]}]
+  (and (string? id) (not (str/blank? id))
+       (case type
+         "function" (and (map? function)
+                         (string? (:name function)) (not (str/blank? (:name function)))
+                         (string? (:arguments function)))
+         "custom" (and (map? custom)
+                       (string? (:name custom)) (not (str/blank? (:name custom)))
+                       (string? (:input custom)))
+         false)))
+
 (defn- check-tool-calls! [calls]
   (when-not (and (vector? calls) (seq calls)
-                 (every? (fn [{:keys [id type function]}]
-                           (and (string? id) (not (str/blank? id)) (= "function" type)
-                                (string? (:name function)) (not (str/blank? (:name function)))
-                                (string? (:arguments function)))) calls)
+                 (every? valid-tool-call? calls)
                  (= (count calls) (count (set (map :id calls)))))
-    (throw (ex-info "Expected a complete function-call batch with distinct call IDs" {}))))
+    (throw (ex-info "Expected a complete tool-call batch with distinct call IDs" {}))))
 
 (defn- outstanding-calls [messages]
   (let [[results earlier] (split-with #(= "tool" (:role %)) (rseq messages))]

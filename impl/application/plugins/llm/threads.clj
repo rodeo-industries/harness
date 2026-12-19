@@ -173,7 +173,8 @@
             turn (if (= "user" role) (inc turn) turn)
             names (cond
                     (= "user" role) {}
-                    (seq tool_calls) (into {} (map (fn [c] [(:id c) [id (get-in c [:function :name])]])) tool_calls)
+                    (seq tool_calls) (into {} (map (fn [c] [(:id c) [id (or (get-in c [:function :name])
+                                                                             (get-in c [:custom :name]))]])) tool_calls)
                     :else names)
             [call-message tool-name] (get names tool_call_id)
             outcome (when (and (= "tool" role) (string? content))

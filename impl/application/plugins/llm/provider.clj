@@ -4,7 +4,8 @@
         '[java.net.http HttpClient HttpHeaders HttpRequest HttpRequest$BodyPublishers HttpRequest$Builder
           HttpResponse HttpResponse$BodyHandlers HttpTimeoutException]
         '[java.nio.charset StandardCharsets]
-        '[java.time Duration]
+        '[java.time Duration Instant ZonedDateTime]
+        '[java.time.format DateTimeFormatter DateTimeParseException]
         '[java.util.concurrent CancellationException CompletableFuture ExecutionException TimeUnit TimeoutException]
         '[java.util.concurrent.atomic AtomicLong]
         '[java.util.function Consumer])
@@ -109,13 +110,20 @@
         error (or (:error parsed) (:detail parsed) (:message parsed)
                   (when (= "text/plain" (media-type response)) (str/trim text)))
         code (when (map? error) (:code error))
+        err-type (when (map? error) (:type error))
+        err-param (when (map? error) (:param error))
         retryable (when (and (map? error) (boolean? (:retryable error))) (:retryable error))
-        message (if (string? error) error (:message error))]
+        message (if (string? error) error (:message error))
+        hdrs (.headers response)
+        request-id (.orElse (.firstValue hdrs "x-request-id") nil)]
     (ex-info (str "HTTP " status (when (string? message) (str ". " message))
                   (when (and (= 401 status) key-env) (str " (API key variable " key-env ")")))
              (cond-> {:status status :error error :http-rejection? true
-                      :retry-after (.orElse (.firstValue (.headers response) "Retry-After") nil)}
+                      :retry-after (.orElse (.firstValue hdrs "Retry-After") nil)}
                code (assoc :code code)
+               err-type (assoc :error-type err-type)
+               err-param (assoc :param err-param)
+               request-id (assoc :request-id request-id)
                (some? retryable) (assoc :retryable retryable)))))
 
 (defn- response-timeouts [ep ^long started-ns]
@@ -406,8 +414,14 @@
                     (if (= field "data") (conj data value) data)
                     state))))))))
 
+(defn- non-blank-audio? [audio]
+  (and (map? audio)
+       (or (and (string? (:transcript audio)) (not (str/blank? (:transcript audio))))
+           (and (string? (:data audio)) (not (str/blank? (:data audio))))
+           (and (string? (:id audio)) (not (str/blank? (:id audio)))))))
+
 (defn- validate-completion!
-  [{:keys [message model finish-reason tools? usage check-tool-calls! allow-blank-finish-reasons]}]
+  [{:keys [message model finish-reason tools? usage response-metadata check-tool-calls! allow-blank-finish-reasons]}]
   (let [tool-calls (:tool_calls message)]
     (when (or (seq tool-calls) (= "tool_calls" finish-reason))
       (when-not (and tools? (= "tool_calls" finish-reason))
@@ -416,12 +430,14 @@
     (when (and (not (contains? allow-blank-finish-reasons finish-reason))
                (str/blank? (:content message))
                (str/blank? (:refusal message))
+               (not (non-blank-audio? (:audio message)))
                (empty? tool-calls))
       (throw (ex-info (str "The endpoint returned no assistant text, refusal, or tool calls"
                            (when finish-reason (str " (finish reason " finish-reason ")")))
                       {:finish-reason finish-reason})))
     (cond-> {:message message :model model :finish-reason finish-reason}
-      (map? usage) (assoc :usage usage))))
+      (map? usage) (assoc :usage usage)
+      (seq response-metadata) (assoc :response-metadata response-metadata))))
 
 (defn- measure-request [context ep payload encoded hard-limits]
   ;; Count the wire format after role projection, tool definitions, cache
@@ -445,7 +461,7 @@
         image-bytes (reduce + 0 (map count images))
         ;; Approximate tokens only when the configured route has a window.
         ;; Base64 isn't tokenized as prose. Exact byte limits are independent.
-        reserve (or (:max_output_tokens payload) (:max_tokens payload)
+        reserve (or (:max_completion_tokens payload) (:max_output_tokens payload) (:max_tokens payload)
                     (:output-reserve ep) (min 4096 (quot (or (:context-window limits) 0) 8)))
         sizes {:messages (count messages) :tools (count (:tools payload))
                :body-bytes body :image-bytes image-bytes
@@ -458,17 +474,36 @@
     (when (stopped?)
       (throw (ex-info "Turn stopped" {:reason :stopped})))))
 
+(defn- parse-retry-after-ms [retry-after]
+  (when (string? retry-after)
+    (let [s (str/trim retry-after)]
+      (when (seq s)
+        (or (when-let [secs (parse-long s)]
+              (when (<= 0 secs 30) (* 1000 secs)))
+            (when (re-matches #"\d+(?:\.\d+)?" s)
+              (let [d (Double/parseDouble s)]
+                (when (and (not (Double/isNaN d)) (<= 0.0 d 30.0))
+                  (long (Math/ceil (* 1000.0 d))))))
+            (try
+              (let [target (.toInstant (ZonedDateTime/parse s DateTimeFormatter/RFC_1123_DATE_TIME))
+                    delta-ms (- (.toEpochMilli target) (.toEpochMilli (Instant/now)))]
+                (cond
+                  (<= delta-ms 0) 0
+                  (<= delta-ms 30000) delta-ms
+                  :else nil))
+              (catch DateTimeParseException _ nil)))))))
+
 (defn- retry-delay [failure attempt]
   ;; Rejections are tagged only by the non-200 HTTP handler. A disconnect,
   ;; timeout or error event after a 200 could already have produced output.
   (let [{:keys [http-rejection? status retryable retry-after error]} (ex-data failure)
-        seconds (when (string? retry-after) (parse-long (str/trim retry-after)))]
+        retry-ms (parse-retry-after-ms retry-after)]
     (when (and (< attempt 2) http-rejection? (#{429 503 529} status)
                (not (false? retryable))
                (not-any? #{"insufficient_quota" "billing_hard_limit_reached" "quota_exceeded"}
                          [(:code error) (:type error)]))
       (cond
-        (some? retry-after) (when (and seconds (<= 0 seconds 30)) (* 1000 seconds))
+        (some? retry-after) retry-ms
         (true? retryable) (+ (* 500 (inc attempt)) (rand-int 200))))))
 
 (defn- nat-counter [& values]

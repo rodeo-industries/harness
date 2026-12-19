@@ -284,7 +284,7 @@
                 (is (= "Done" (get-in (run (prepare-turn ctx) messages) [:message :content])))
                 (let [bodies (mapv :body @requests)]
                   (is (= [[true nil] [true 43519] [nil 43519] [nil 43519] [true nil]]
-                         (mapv (juxt :stream :max_tokens) bodies)))
+                         (mapv (juxt :stream :max_completion_tokens) bodies)))
                   (is (= [messages messages messages followup messages] (mapv :messages bodies))))))
             (testing "only one affordable-limit adjustment is permitted per completion"
               (reset! requests [])
@@ -294,7 +294,7 @@
                                   2 (reject! x (quote-limit 43519 17000))
                                   (respond-json! x 200 (chat-json "Unexpected third request")))))
               (is (thrown-with-msg? Exception #"HTTP 402.*17000" (complete)))
-              (is (= [nil 43519] (mapv #(get-in % [:body :max_tokens]) @requests))))
+              (is (= [nil 43519] (mapv #(get-in % [:body :max_completion_tokens]) @requests))))
             (testing "payment errors require an explicit, positive, smaller token quote to retry"
               (doseq [message ["Payment required" (quote-limit 50 0) (quote-limit 50 50) (quote-limit 50 51)]]
                 (reset! requests [])
@@ -1006,7 +1006,7 @@
 
 (defn -main [& args]
   (let [flags (set args)
-        suites (cond-> ['harness-test 'harness-primitives-test 'harness-cure-test 'compaction-test 'live-ui-test 'abstract-server-test 'subagent-test 'http-server-test 'clients-http-test 'computer-use-test 'windows-compat-test 'tool-test 'sandbox-test 'workspace-upload-test 'remote-storage-test 'integrations-test]
+        suites (cond-> ['harness-test 'openai-spec-test 'harness-primitives-test 'harness-cure-test 'compaction-test 'live-ui-test 'abstract-server-test 'subagent-test 'http-server-test 'clients-http-test 'computer-use-test 'windows-compat-test 'tool-test 'sandbox-test 'workspace-upload-test 'remote-storage-test 'integrations-test]
                  (flags "--native") (conj 'desktop-test))
         _ (apply require suites)
         {:keys [fail error]} (apply run-tests suites)]
