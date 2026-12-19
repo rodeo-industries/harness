@@ -1,0 +1,725 @@
+================================================================================
+CORDIS-LEAN HARNESS AUDIT & MULTI-PHASE IMPLEMENTATION PLAN ("THE CURE")
+================================================================================
+
+Prepared by: Gemini 4 Neon (High) via 5-domain read-only swarm + independent
+             adversarial verifier
+Targets:     cordis-lean (master @ 2ddb5d4) vs. autolith (aee0d0c)
+Date:        2026-12-14
+
+All claims below were verified directly against shipped source code in both
+repositories, explicitly distinguishing implemented behavior from stale docs,
+proposals, or retired subsystems.
+
+================================================================================
+1. EXECUTIVE SUMMARY
+================================================================================
+
+Autolith (Common Lisp / SBCL) and Cordis-Lean (Clojure / JVM + Lean 4) are two
+unusually disciplined Lisp-based agentic harnesses built around complementary
+engineering priorities:
+
+- Cordis-Lean invested heavily in formal kernel verification (288 Lean 4 files,
+  --trust=0, reflected core.clj + 9 mutation fixtures, CordisHost differential
+  conformance), declarative plugin/resource lifecycle algebra, fail-closed OS
+  sandboxing (macOS Seatbelt + Windows concurrent nonce AppContainer), ACID
+  SQLite DAG threads & subagent supervision, native multi-surface UI (macOS
+  AppKit/WebKit, Windows WinForms/WebView2, Browser SPA, Cloudflare Containers),
+  desktop Computer Use, OAuth SaaS integrations, AES-256-GCM secrets, and
+  dual-cryptographic release/auto-updater security.
+
+- Autolith invested heavily in long-horizon context engineering (pre-flight
+  anchored admission, cache-safe mutable suffix injection, 5-layer compaction,
+  prompt-cache anomaly tracking), agent-loop resilience (concurrent tool waves,
+  storm/oscillation guards, transient retries, bounded infer/map RLM frames),
+  ecosystem protocols (MCP, ACP, LSP, DAP, SKILL.md), crash-recovery UX
+  (secret-free crash capsules, durable Recovery Input Vault, pristine fallback),
+  and single-command test/lint ergonomics.
+
+The recommended cure is NOT to imitate Autolith's single-image SBCL Lisp-machine
+model, but to graft Autolith's proven context lifecycle, loop resilience,
+bounded inference frames, MCP/ACP/SKILL.md interoperability, and operational
+observability onto Cordis-Lean's formally verified plugin architecture—with zero
+changes to impl/core/ or proofs/—across three waves (P0 -> P2), executing Wave 1
+(P0 Core Harness Cure) first.
+
+================================================================================
+2. WHERE CORDIS-LEAN IS ALREADY AHEAD (STRENGTHS TO PRESERVE)
+================================================================================
+
+1. Mechanized Formal Verification:
+   - 288 Lean 4 files (--trust=0, -DwarningAsError=true), reflected 159-line
+     impl/core/src/cordis/core.clj, 9 automated mutation fixtures
+     (tools/cordis/build/verify.clj:124-139), empty-PATH byte-exact JAR check,
+     and CordisHost differential conformance (proofs/bindings/host/check).
+   - Autolith has no mechanized proofs.
+
+2. Declarative Plugin & Resource Algebra:
+   - Order-independent :requires/:provides/:extends, :ownership :disjoint slots
+     (impl/application/src/cordis/registry.clj:157-176), epoch-pinned LeaseGate
+     + 2-branch drain reconciler (impl/application/src/cordis/resources.clj),
+     ref-counted generation namespace GC (impl/application/src/cordis.clj:72-249),
+     and SHA-256-pinned AOT+AppCDS (impl/application/src/cordis/aot_compile.clj).
+   - Autolith mutates a single flat #:autolith package with best-effort undo
+     closures and manual checkpoint quiescence hooks.
+
+3. Mandatory OS Sandboxing (macOS & Windows):
+   - :sandbox/policy (:enforce) and :sandbox/spawn are :unmodifiable
+     (impl/application/plugins/llm/sandbox.clj, sandbox/{core,macos,win32}.clj);
+     macOS Seatbelt + Windows concurrent per-JVM nonce AppContainer/Job Object/
+     reparse-point guards + workspace/control-plane overlap isolation
+     (impl/application/src/cordis/workspace.clj).
+   - Autolith sandboxes only :sandboxed shell commands (with a global Windows
+     cross-process lock) and runs lisp.eval, rlm.complete, and skill.invoke
+     unsandboxed. (See Section 4.1 for Cordis-Lean's critical Linux/ChromeOS gap.)
+
+4. SQLite ACID DAG Threads & Subagent Supervision:
+   - Branching DAG threads with /fork + fork-safe orphan GC (plugins/llm/sqlite.clj),
+     single-active-run DB constraint, SHA-256 idempotency, ProcessHandle liveness
+     reconciliation (runs.clj:1353-1383), post-commit event fanout (events.clj),
+     and monotonic intersect-roles + deadlock-free permit-releasing await_subagent
+     (subagents.clj).
+
+5. Native Multi-Surface UI, Computer Use & SaaS OAuth:
+   - macOS AppKit/WebKit + Windows WinForms/WebView2 + hardened loopback
+     HTTP/1.1+SSE SPA (gui.clj, http-server.clj, server.clj), desktop Computer
+     Use (computer-use.clj), Gmail/Calendar/Drive/MS365 OAuth (integrations/),
+     and AES-256-GCM secrets.enc (secrets.clj). Autolith has no native/web GUI
+     or Computer Use and stores plaintext 0600 credential files.
+
+6. Dual-Cryptographic Release, Updater & Cloud Security:
+   - Platform-isolated Ed25519 + Apple Developer ID/notarization + Windows
+     WinVerifyTrust/Azure Artifact Signing OIDC + ChromeOS Ed25519+SHA-256
+     (infra/updater/src/handler.ts, rodeo/chromeos/rodeo-updater.py); per-user
+     zero-secret Cloudflare Containers (infra/cloud/); ZDR inference-gateway
+     (services/inference-gateway/). Autolith's script/install verifies SHA-256
+     over HTTPS only (no offline signatures or OS code signing).
+
+7. Mechanically Grounded Adversarial Review (Rodeo):
+   - Deterministic span-verified rodeo/epistemic-gate.clj + isolated
+     rodeo/red-team.clj + local EmbeddingGemma hybrid search (thread-search.clj).
+   - Autolith's src/application/mission-review.lisp:158-182 declares a structured
+     schema (*mission-review-output-schema*) but actually prompts for plain text
+     and wraps the entire reply into one synthetic "review-summary" finding.
+
+================================================================================
+3. CODE-VERIFIED DEFICIENCIES IN CORDIS-LEAN VS. AUTOLITH
+================================================================================
+
+3.1 Context Lifecycle, Compaction & Prompt Caching (Largest Harness Gap)
+------------------------------------------------------------------------
+- Zero context-window admission or usage persistence:
+  provider/openai.clj:703-715 and provider/rodeo.clj:630-704 parse :usage and
+  immediately discard it (only printing to stderr if RODEO_LOG_USAGE=1). Neither
+  sqlite.clj nor runs.clj persists usage, tracks model context windows, or gates
+  requests before network I/O (cf. autolith:src/provider/context-admission.lisp).
+- Zero compaction pipeline & lossy 32 KiB tool truncation:
+  sqlite.clj:604-618 (history) sends the entire DAG lineage verbatim on every
+  turn (llm/README.md:214 directs users to manually /fork on overflow).
+  tools.clj:18 hard-truncates stdout/stderr head-only at 32 KiB with no durable
+  spill log (silently losing stack traces at the end of stderr!), while old
+  32 KiB payloads remain verbatim in prompt history forever.
+- No mutable request-local suffix pipeline:
+  runs.clj:542-555 (with-instructions) concatenates all :chat/extensions
+  :instructions into message 0 once per run. Dynamic state either cannot update
+  mid-run, busts KV cache, or gets permanently burned into user messages via
+  :scope :prompt-context (threads.clj:155-165).
+- Blind prompt caching:
+  openai.clj:678-693 sets only prompt_cache_key + leading system breakpoint;
+  rodeo.clj sets no local cache hints; neither has conversation-tail breakpoints,
+  prefix fingerprinting, or cache-shrink/stall anomaly detection.
+- General-harness memory/facts/unfinished-work missing (or locked to Rodeo):
+  Outside rodeo/case-notebook.clj, plugins/llm/ has no workspace/global fact
+  store, no live file-SHA256/TTL staleness checks, no viewer-diff change alerts,
+  no conditional path/tool context rules, and no unfinished-work contributor
+  surfacing active/unawaited subagent_invocations.
+
+3.2 Agent Loop Resilience, Concurrency, Bounded Inference & Skills
+------------------------------------------------------------------
+- Zero transient provider retries:
+  provider/rodeo.clj:199,708,752 extracts :retryable, yet complete! (line 818)
+  passes (fn [failure] (throw failure)) with zero retry loop! openai.clj:786-812
+  only retries 402/parameter rejections, never 429/5xx or pre-output drops.
+- Strictly sequential tool execution:
+  runs.clj:497-540 (run-batch!) uses sequential mapv even when tools declare
+  :read-only? true (cf. autolith:src/agent/runtime.lisp:1404-1564).
+- No storm/oscillation guard, retry failure-diff, or default root max-turns:
+  runs.clj:655 leaves root runs without a default turn cap and does not withhold
+  identical mutating loops or A-B-A-B oscillations.
+- No lightweight bounded infer/map frame primitive:
+  Structured internal calls (e.g. rodeo/red-team.clj:169-174) spawn full SQLite
+  subagent threads and strip JSON fences with regex, returning UNAVAILABLE on
+  format slips instead of cheap contract-repair retries (cf. autolith:src/inference/).
+- No token/cost budgets on runs or subagent trees (subagents.clj:159-165).
+- No standard SKILL.md discovery or ephemeral turn-local load_skill with round-
+  trip barrier (cf. autolith:src/skills/).
+- No mid-turn steering, queued follow-ups, async completion-driven subagent
+  wakeups, general harness missions, or durable schedules.
+
+3.3 Security, Approvals & Linux Sandbox Gaps
+--------------------------------------------
+- CRITICAL BLIND SPOT — Linux/ChromeOS/Cloud deployments disable OS sandboxing:
+  sandbox/core.clj:97-101 dispatches only :macos and :windows, returning false
+  on Linux. Two already-shipped production targets explicitly set
+  CORDIS_SANDBOX_POLICY="disabled":
+    * impl/application/plugins/rodeo/chromeos/rodeo-launcher.py:333
+    * infra/cloud/Dockerfile:41,153 & infra/cloud/container-entrypoint.sh:19
+  Implementing sandbox/linux.clj (bwrap) is a P1 security prerequisite before
+  introducing shell_run or stdio MCP servers.
+- Approvals siloed in computer-use.clj:
+  No generic :harness/approvals bus or per-workspace allow rules for shell, MCP,
+  or mutating tools.
+- No non-overridable host path blacklist (canonical + ancestor inode + subtree)
+  for tools that ever touch paths outside the workspace root.
+
+3.4 Tools, Protocols (MCP/ACP/LSP/Structural), Editing & Client UX
+------------------------------------------------------------------
+- Zero MCP client or ACP server code in impl/application/.
+- Brittle exact-string editing (core-utilities.clj:884-944) with no model-
+  visible revision token, no 4-hex line anchors, no optional ast-grep/LSP/DAP
+  plugins, and no inline diff viewer in Web GUI (chat.js) or TUI (tui.clj).
+- No argument auto-correction (snake_case/kebab-case, stringified scalars) or
+  :mechanics call skeletons in common.clj:271-293.
+- Basic line-oriented BufferedReader.readLine TUI (tui.clj:186-200); no display-
+  only :side-status transcript records; hardcoded preference-specs (server.clj:1248).
+
+3.5 Crash Recovery, Self-Modification, Configuration & Introspection
+--------------------------------------------------------------------
+- No secret-free structured crash capsules (server.clj:319-344 prints bare
+  errors); no Recovery Input Vault; --safe-mode documented in docs/APPLICATION.md:145
+  is unimplemented in bin/cordis and cordis/main.clj.
+- Enclave/CordisExt/cordis.capability (commit 456772d) and llm/authoring (commit
+  4291116) were retired; remaining host primitives (:define-plugin!,
+  :reload-plugin-source!, :plugin-checkpoint) are ephemeral with no mutation
+  journal, clean-JVM replay probe, private Git snapshots, or SHA-256 stale-
+  override skip.
+- settings.clj is an untyped 80-line EDN overlay with no per-key schema, schema
+  version, change listeners, corrupt-file non-destructive fallback, or trusted-
+  workspace manifest.
+- Note: cordis/resources.clj:728-732 ships 4 built-in adapters (:state-cell,
+  :executor, :scheduler, :http-client); :process-table in docs/APPLICATION.md:185
+  is stale doc drift.
+
+3.6 Quality Gates, Telemetry, Portability & Release Hygiene
+-----------------------------------------------------------
+- bin/check lacks --suite/--test/--list/--timeout/slowest-10/sharding, omits
+  .mjs/.py/services/*/test/infra/*/test/C# suites, has no general PR CI workflow
+  in .github/workflows/, and has no clj-kondo or *warn-on-reflection* gate.
+- Zero client-side local usage/latency/error-taxonomy recording or opt-in OTLP
+  export (D1 usage_ledger exists only inside services/inference-gateway).
+- No user-facing transactional portable export/import archive, no versioned
+  (id, version) onboarding tour, and no flake.nix/justfile dev shell.
+
+================================================================================
+4. CROSS-CUTTING ARCHITECTURAL CONSTRAINTS & ADAPTATION CAVEATS
+================================================================================
+
+1. Fix Linux/ChromeOS/Cloud Sandboxing Before Expanding Tool Surface:
+   sandbox/linux.clj (bwrap) MUST land before shipping shell_run or stdio MCP.
+
+2. Add :llm/provider-capabilities & Reset provider_state on Compaction:
+   - provider/rodeo.clj:472-535 (cordis-messages->turn-request) only handles
+     system/user/assistant/tool and silently drops "developer".
+   - Anthropic via OpenRouter rejects "developer" and consecutive "user" roles;
+     Gemini Interactions forbids inserting a synthetic "user" message after a
+     "tool" result before the model turn.
+   - provider/rodeo.clj passes AEAD-sealed provider_state tokens across turns:
+     compaction MUST strip/reset provider_state across checkpoint boundaries so
+     inference-gateway does not chain onto pre-compaction remote state.
+
+3. Respect JVM vs. SBCL Subprocess Asymmetry:
+   Autolith spawns ~50-150ms / ~40MB SBCL cores freely. On the JVM (1-4s /
+   150-300MB RSS even with AppCDS), keep telemetry batching, schema validation,
+   and ephemeral infer/map IN-PROCESS on leased Virtual Threads / :executor /
+   :http-client resources; reserve child JVMs for long-lived pooled workers or
+   rare commit-time replay probes.
+
+4. Prevent SQLite Single-Writer Contention:
+   Do NOT dump high-churn non-transactional streams (spilled tool outputs,
+   telemetry/usage logs, search embeddings) into conversations.sqlite3. Store
+   spilled tool outputs in a sibling private tool-outputs/ directory and Wave 2
+   local telemetry in a separate telemetry.sqlite3 DB.
+
+5. Security & Privacy Posture:
+   - Without Enclave/SCI, :define-plugin! has full ambient JVM authority ->
+     durable self-modification must remain strictly dev-opt-in (never enabled in
+     end-user Rodeo builds).
+   - Unlike Autolith's :telemetry-enabled-p :default t, remote OTLP export in
+     Cordis-Lean MUST be strictly default-off (CJI/investigative compliance),
+     with local-only observability as the default.
+
+6. Doc & Code Hygiene Drift to Reconcile:
+   - Remove hardcoded "rodeo-thread-" and RODEO_LOG_USAGE from
+     plugins/llm/provider/openai.clj:680-704; remove retired
+     CORDIS_AUTHORING_POLICY from rodeo-launcher.py:335.
+   - Update README.md (retired llm/authoring; 9 mutations vs stale 7),
+     docs/APPLICATION.md (implement --safe-mode; remove retired :capability-policy
+     and stale :process-table), docs/ENCLAVE_IMPLEMENTATION_DECISIONS.md (mark
+     retired per 456772d), and docs/AUTO_UPDATER.md + docs/DOWNLOAD_PORTAL.md
+     (document already-shipped ChromeOS updater + no-cache appcast header).
+
+================================================================================
+5. WAVE 1 IMPLEMENTATION PLAN: P0 CORE HARNESS CURE (CODE-READY)
+================================================================================
+
+Zero changes to impl/core/ or proofs/. Executed in 6 atomic, dependency-ordered
+increments (each keeping ./bin/check green).
+
+Wave 1 Data & Control Flow:
+  Thread DAG History (SQLite)
+    -> Compaction Projector (compaction.clj: latest valid checkpoint + verbatim
+       2-turn tail, preserving /fork)
+    -> Cold-Cache Mechanical Precompaction (projection-only; never mutates rows)
+    -> Static :instructions Prefix + Mutable :request-context Suffix (adapted
+       via :llm/provider-capabilities :ephemeral-suffix-mode)
+    -> Anchored Pre-Transport Admission (runs.clj: last_prompt_tokens + delta)
+         |-- > 80% window or overflow -> Warm-Cache submit_compaction
+         |   (+ 3-tier emergency recovery, resets provider_state, persists row)
+         |-- <= 80% window -> Provider Adapter + Pre-First-Delta Transient Retry
+    -> Persist Assistant Reply + Normalized :usage + Prefix Fingerprint
+    -> Tool Batch Partitioner (runs.clj:run-batch!):
+         |-- Consecutive :read-only? true (distinct :concurrency-key, no :barrier?)
+         |   -> Parallel Wave Executor (<= 8 threads)
+         |-- :read-only? false / :barrier? / shared :concurrency-key
+         |   -> Exclusive Sequential Execution (after prior results are durable)
+    -> Storm/Oscillation Guard + Retry Failure-Diff + :mechanics Auto-Correct
+       + Spill Logs (tool-outputs/) -> Ordered SQLite Commit + SSE Events
+
+--------------------------------------------------------------------------------
+Component 1: Provider Capabilities, Transient Retries & Domain-Leak Cleanup
+--------------------------------------------------------------------------------
+Files:
+  [MODIFY] impl/application/plugins/llm/provider.clj
+  [MODIFY] impl/application/plugins/llm/provider/openai.clj
+  [MODIFY] impl/application/plugins/llm/provider/rodeo.clj
+  [MODIFY] services/inference-gateway/src/core/types.ts (optional lockstep)
+  [MODIFY] services/inference-gateway/src/core/policy.ts (optional lockstep)
+
+Design:
+1. provider.clj:
+   - Extend provider? to accept optional :capabilities and :model-info fns.
+   - Export :llm/capabilities returning:
+       {:ephemeral-suffix-mode :developer-message ; | :append-last-user-part
+        :cache-breakpoints     #{:system :tail}   ; or #{}
+        :stateful-turn-chain?  false              ; true for Rodeo gateway
+        :strict-tool-choice?   true
+        :response-format?      true
+        :context-window        128000             ; positive int or nil
+        :max-output-tokens     16384}
+   - Export :llm/with-transient-retry shared retry wrapper:
+     * Retries ONLY BEFORE the first emitted delta (wrap emit!, reasoning-delta!,
+       preparing! with a volatile emitted? flag). Once any delta reaches the
+       caller, never retry.
+     * Retryable errors: HTTP 408/429/500/502/503/504/529, ConnectException,
+       pre-output :request-timeout/:idle-timeout, ex-data {:retryable true}, and
+       pre-delta truncated streams.
+     * Up to 3 retries (4 total attempts); delays 500ms, 1500ms, 4000ms (+/-25%
+       jitter), honoring HTTP Retry-After (clamped to 30s); sleep in 50ms slices
+       checking (:stopped? control).
+     * Emit transient {:type :provider-retrying :attempt n :max-attempts 4
+       :delay-ms ms :reason ... :status ...} via (:chat/notify! context).
+
+2. provider/openai.clj:
+   - Capture Retry-After header as :retry-after-ms in http-error (lines 205-214).
+   - Classify HTTP 400 context-length overflow into {:reason :context-budget-exceeded}.
+   - Implement :capabilities:
+     * api.openai.com -> :ephemeral-suffix-mode :developer-message,
+       :cache-breakpoints #{:system}.
+     * OpenRouter + anthropic-model? -> :ephemeral-suffix-mode
+       :append-last-user-part, :cache-breakpoints #{:system :tail}.
+     * Other OpenAI-compatible -> :ephemeral-suffix-mode :append-last-user-part.
+     * Resolve :context-window from cached /v1/models context_length (5m TTL),
+       endpoint config :context-window, or model-prefix fallback table.
+   - Support :llm/tool-choice ({:type "function" :function {:name ...}}) for
+     warm-cache forced compaction tool calls.
+   - Wrap outer request loop with :llm/with-transient-retry (preserving inner
+     monotonic 402/stream_options/cache_control/stream fallback loop).
+   - Add with-tail-cache-breakpoint placing a second {:type "ephemeral"}
+     breakpoint on the last durable message before ephemeral :request-context.
+   - Clean domain leaks (lines 678-716): "cordis-thread-" (overridable via
+     :llm/cache-key-prefix) and CORDIS_LOG_USAGE (RODEO_LOG_USAGE deprecated
+     fallback).
+
+3. provider/rodeo.clj:
+   - Capture Retry-After in http-error (lines 191-205); classify gateway
+     context-overflow codes as {:reason :context-budget-exceeded}.
+   - Replace (fn [failure] (throw failure)) at line 818 with
+     :llm/with-transient-retry honoring :retryable true, 429/5xx, ConnectException,
+     and pre-output :idle-timeout.
+   - Implement :capabilities: :ephemeral-suffix-mode :append-last-user-part,
+     :stateful-turn-chain? true, :strict-tool-choice? false, :context-window
+     from cached /v1/models capabilities.context_window with alias fallbacks.
+   - Support (:llm/reset-provider-state? context) or message-level
+     :reset-provider-state? to omit stale :provider_state from earlier assistant
+     messages in cordis-messages->turn-request.
+
+4. services/inference-gateway (optional lockstep):
+   - Add context_window and max_output_tokens to ModelCapabilities in types.ts
+     and populate them in buildModelCatalog (policy.ts:119-128).
+
+--------------------------------------------------------------------------------
+Component 2: SQLite Usage Persistence, Fingerprints & Compaction Schema
+--------------------------------------------------------------------------------
+Files:
+  [MODIFY] impl/application/plugins/llm/sqlite.clj
+  [MODIFY] impl/application/plugins/llm/threads.clj
+
+Design:
+1. Additive v3-compatible schema in sqlite.clj:ensure-harness-schema!:
+   - On messages table (guarded by pragma_table_info):
+       ALTER TABLE messages ADD COLUMN usage_json TEXT;
+       ALTER TABLE messages ADD COLUMN admission_json TEXT;
+     Normalized usage_json preserves null/absent fields (never fabricating 0):
+       {"prompt_tokens":12400,"cached_tokens":9200,"cache_write_tokens":0,
+        "completion_tokens":410,"reasoning_tokens":120}
+     admission_json records anchored prefix fingerprint:
+       {"model":"...","system_sha256":"...","tools_sha256":"...",
+        "history_head_id":42,"history_count":18,"ephemeral_chars":640}
+   - New compaction_checkpoints table:
+       CREATE TABLE IF NOT EXISTS compaction_checkpoints (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+         cutoff_message_id INTEGER NOT NULL REFERENCES messages(id),
+         tail_start_message_id INTEGER REFERENCES messages(id),
+         summary_json TEXT NOT NULL CHECK(json_valid(summary_json)),
+         rendered_text TEXT NOT NULL,
+         refs_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(refs_json)),
+         recovery_audit_json TEXT,
+         model TEXT,
+         created_at TEXT NOT NULL
+       );
+       CREATE INDEX IF NOT EXISTS idx_compaction_by_thread_cutoff
+         ON compaction_checkpoints(thread_id, cutoff_message_id DESC, id DESC);
+   - Update live-messages-cte (sqlite.clj:538-545) to union cutoff_message_id
+     and tail_start_message_id from compaction_checkpoints.
+   - Update delete-thread! to delete compaction_checkpoints for target threads.
+   - Update fork! to copy any compaction_checkpoints whose cutoff_message_id
+     lies on the forked ancestor's lineage.
+   - Update append-node! (lines 646-688) and history (lines 604-618) to persist
+     and return :usage and :admission.
+
+2. threads.clj:
+   - Export normalize-usage mapping OpenAI, Anthropic, and Rodeo usage shapes
+     into the canonical nullable usage map.
+   - Surface :usage on assistant rows in transcript and cumulative
+     :context-usage summary in thread-view.
+
+--------------------------------------------------------------------------------
+Component 3: Cache-Safe Mutable :request-context Suffix Pipeline
+--------------------------------------------------------------------------------
+Files:
+  [MODIFY] impl/application/plugins/llm/common.clj
+  [MODIFY] impl/application/plugins/llm/runs.clj
+  [MODIFY] impl/application/plugins/llm/server.clj
+
+Design:
+1. common.clj:
+   - Allow optional :request-context fn on :chat/extensions entries
+     (valid-chat-extension? at line 668), returning nil, one map, or a vector of:
+       {:id "subagents/unfinished"
+        :text "..."
+        :evidence {...}           ; optional untrusted JSON data block
+        :priority 10              ; higher = kept first
+        :class :advice            ; :mandatory (never dropped) | :advice
+        :lifetime :while-relevant ; :while-relevant | :turn | :next-request
+        :dedupe-key "..."}
+   - Export :llm/resolve-request-context:
+     * Deterministic extension order, error-isolated, deduplicated by :dedupe-key.
+     * Keeps all :mandatory items; budgets :advice items up to
+       :llm/context-advice-token-budget (default 1500 tokens).
+     * Stores payload-free delivery diagnostics (selected IDs, omitted IDs,
+       estimated tokens, hook errors) in a bounded ring buffer (last 8/thread,
+       LRU 32 threads), exposed via GET /v1/threads/:id/context-diagnostics.
+
+2. runs.clj:
+   - Resolve :request-context ONCE per provider request in continue-turn! and
+     reuse across both anchored admission estimation and complete!.
+   - Render suffix via attach-ephemeral-suffix according to :ephemeral-suffix-mode:
+     * :developer-message -> trailing {:role "developer" :content rendered}.
+     * :append-last-user-part -> append delimited <request_context> block to the
+       last "user" message content; when the last message is "tool" (strict
+       Gemini/Anthropic tool-turn ordering), append as a clearly delimited
+       <runtime_context> trailer on the last tool content rather than inserting
+       an illegal synthetic "user" message between tool result and assistant.
+   - Include a built-in date-rollover contributor (pinning session date in static
+     context and emitting a one-shot :next-request notice only if date changes).
+
+--------------------------------------------------------------------------------
+Component 4: Durable Tool-Output Spill Logs & Head/Tail Sampling
+--------------------------------------------------------------------------------
+Files:
+  [NEW]    impl/application/plugins/llm/tool-outputs.clj
+  [MODIFY] impl/application/plugins/llm/tools.clj
+  [MODIFY] impl/application/plugins/llm/server-bootstrap.clj
+  [MODIFY] impl/application/plugins/rodeo/rodeo-startup.txt
+  [MODIFY] impl/application/plugins/rodeo/macos/rodeo-startup.txt
+  [MODIFY] impl/application/plugins/rodeo/cloud-startup.txt
+
+Design:
+1. tool-outputs.clj (provides :harness/tool-outputs & read_tool_output tool):
+   - Writes spilled outputs outside conversations.sqlite3 into sibling private
+     directory <sqlite-dir>/tool-outputs/ (0700/owner-ACL; files 0600):
+     <output-id>.out, <output-id>.err, <output-id>.meta.json.
+   - Per-stream hard cap 16 MiB; lazy retention pruning (>7 days or >256 MiB
+     total) respecting an optional :tool-outputs/pinned-ids hook (Wave 3 ready).
+   - sample-stream: 8,192-char inline budget (25% head / 75% tail). On non-zero
+     exit with both stdout and stderr, allocates 1/3 budget to stdout and 2/3 to
+     stderr so traceback tails are always preserved.
+   - Registers read-only tool read_tool_output (:read-only? true) with args
+     output_id, stream ("stdout"|"stderr"), offset, limit (max 16384), and
+     optional literal query search; enforces strict output_id regex and
+     NOFOLLOW_LINKS containment.
+
+2. tools.clj:
+   - Update drain!/capture (lines 160-183) so non-image outputs exceeding inline
+     budget stream to tool-outputs/ (up to 16 MiB) and return sampled head+tail
+     inline text + :output_id + exact :stdout_bytes/:stderr_bytes while keeping
+     existing :stdout_truncated/:stderr_truncated fields backward-compatible.
+
+--------------------------------------------------------------------------------
+Component 5: 5-Layer Compaction Pipeline
+--------------------------------------------------------------------------------
+Files:
+  [NEW]    impl/application/plugins/llm/compaction.clj
+  [MODIFY] impl/application/plugins/llm/runs.clj
+  [MODIFY] impl/application/plugins/llm/server.clj
+  [MODIFY] impl/application/plugins/llm/tui.clj
+  [MODIFY] impl/application/plugins/llm/native/web/chat.js
+  [MODIFY] startup manifests (same 4 files as Component 4)
+
+Design:
+1. compaction.clj (provides :harness/compaction + static submit_compaction tool):
+   - Always registers submit_compaction in the static tool catalog so compaction
+     requests share the exact tool-definition prefix and hit warm prompt cache.
+   - Anchored estimator (estimate-request-tokens):
+     Uses latest assistant row in lineage with matching (system_sha256,
+     tools_sha256, history_head_id) to charge last_prompt_tokens +
+     last_completion_tokens + delta(new_messages) + ephemeral_delta +
+     output_reserve; falls back to full conservative UTF-8/image/tool estimate
+     when anchor mismatches.
+   - Layer 1 — Cold-cache mechanical precompaction (precompact-projection):
+     Projection-only (never mutates SQLite messages); runs only when cache is
+     cold (model changed, >5m idle, or resumed after restart). Trims old "tool"
+     outputs (>4096 chars) strictly before the latest "user" message to
+     1024-char head + 1024-char tail + retrievable pointer.
+   - Layer 2 — Verbatim tail partitioner (partition-verbatim-tail):
+     Preserves last 2 user turns (up to 32,768 chars) verbatim without ever
+     splitting an assistant tool_calls message from its correlated tool results.
+   - Layer 3 — Typed strict-schema checkpoint + grounded reference catalog:
+     Builds up to 64 refs (workspace file UUIDs/SHA-256 prefixes, message IDs,
+     spilled output_ids, active subagent_invocations, extensible via
+     :compaction/ref-contributors). Forces/prompts submit_compaction with closed
+     schema {:intent :notes[{:kind :text :refs}] :next :next_refs}, stamps
+     uncited "completed" notes as (unsubstantiated), retries up to 3 times with
+     transient repair errors, validates post-compaction fit, persists to
+     compaction_checkpoints, and sets :reset-provider-state? true for Rodeo.
+   - Layer 4 — 3-Tier detached emergency compaction recovery:
+     Triggered only if compaction itself fails admission or hits
+     :context-budget-exceeded:
+       * Tier 1: strip old :reasoning_details/:reasoning_content/:reasoning.
+       * Tier 2: stub old tool outputs newest-first outside protected tail,
+         re-checking admission after each stub.
+       * Tier 3: replace old image_url parts with notices & drop oldest whole
+         exchange (never dropping the latest turn).
+     Persists recovery_audit_json on the checkpoint row.
+   - Expose POST /v1/threads/:id/compact (server.clj) and /compact (tui.clj).
+
+2. runs.clj:
+   - Project history through compaction.clj in resume-turn!/continue-turn! while
+     keeping transcript and /fork on the full durable DAG.
+   - Trigger soft auto-compaction at 80% of context-window (:llm/compaction-
+     threshold, default 0.80) and one-shot recovery compaction on reactive
+     :context-budget-exceeded. Emit run.compacting and run.compacted events.
+   - Save normalized :usage and :admission fingerprint alongside assistant rows.
+
+--------------------------------------------------------------------------------
+Component 6: Parallel :read-only? Tool Waves, Storm Guard & :mechanics Arguments
+--------------------------------------------------------------------------------
+Files:
+  [MODIFY] impl/application/plugins/llm/runs.clj
+  [MODIFY] impl/application/plugins/llm/common.clj
+  [MODIFY] impl/application/plugins/llm/tools.clj
+
+Design:
+1. runs.clj:
+   - Add bounded Cordis resource :llm.runs/tool-wave-executor (:adapter :executor,
+     :depends-on [:llm.runs/supervisor], :threads 8).
+   - Partition calls in run-batch! (lines 497-540):
+     * Consecutive :read-only? true calls with distinct :concurrency-key and no
+       :barrier? execute concurrently on :llm.runs/tool-wave-executor (via
+       bound-fn + shared stopped?).
+     * :barrier? true flushes prior wave, executes exclusively, and returns
+       "skipped" ("Call deferred: preceding tool requires a provider round-trip")
+       for subsequent calls in the same batch.
+     * Mutating (:read-only? false) calls execute strictly one-at-a-time AFTER
+       all prior results are durable in SQLite, preserving interrupted-tool-results
+       side-effect crash safety 100%.
+     * Persist results via save-tool-result! and notify! strictly in original
+       calls wire order.
+   - Storm & oscillation guard (per-run state, exempting :read-only? true):
+     Withhold after 12 identical mutating calls OR A-B-A-B oscillation across a
+     rolling 8-call window; return {:status "withheld" ...} and emit
+     run.tool_withheld.
+   - Retry failure-diff: remember last failure diagnostic per canonical call; on
+     repeat failure with different error text, append "Previous failure for this
+     exact call: <prev>".
+   - Default root max-turns: apply :llm/max-root-turns (default 40) when
+     :max-turns is nil on root runs (line 655).
+
+2. common.clj & tools.clj:
+   - In named-argv & named-typed-args (common.clj:271-456):
+     * Auto-correct unambiguous kebab-case <-> snake_case keys against declared
+       specs; coerce exact stringified integers ("42") and booleans ("true"/
+       "false").
+     * On genuine schema errors, tag ex-data with :mechanics? true alongside
+       :tool-status "invalid_arguments" (backward-compatible), include
+       Levenshtein<=2 "Did you mean X?" hints, and append a minimal valid JSON
+       call skeleton.
+   - Allow optional :barrier? and :concurrency-key in tools.clj:check-manifest!
+     (lines 392-410) and runs.clj catalog validation.
+
+================================================================================
+6. MASTER ROADMAP: WAVE 2 (P1) & WAVE 3 (P2) BLUEPRINTS
+================================================================================
+
+Wave 2 (P1 — Security Prerequisites, Protocols, Recovery UX & Quality Gates):
+- W2.1 Linux bwrap Sandbox + Host Path Blacklist:
+  [NEW] plugins/llm/sandbox/linux.clj; wire into sandbox/core.clj,
+  rodeo-launcher.py, infra/cloud/Dockerfile (removing disabled sandbox policy);
+  add non-overridable canonical/ancestor-inode path blacklist in cordis.workspace.
+- W2.2 Unified :harness/approvals + Mid-Turn Steering + Recovery Input Vault
+  + :side-status:
+  [NEW] plugins/llm/approvals.clj extracted from computer-use.clj; first-answer-
+  wins multi-client approvals (/v1/approvals/*); pending_steering &
+  pending_inputs SQLite tables (/v1/runs/:id/steer, /v1/threads/:id/vault)
+  drained between tool waves; display-only :side-status rows excluded from LLM.
+- W2.3 Hardened MCP Client Plugin ([NEW] plugins/llm/mcp.clj):
+  Stdio (via W2.1 :sandbox/spawn) + Streamable HTTP (HTTPS except loopback),
+  symbolic :secret/:env refs + dynamic output redaction, per-server approval
+  policies via W2.2, async optional discovery, list_changed, 8 MiB schema cap.
+- W2.4 Typed Observable settings.clj + Secret-Free Crash Capsules + --safe-mode:
+  :settings/schema disjoint slot, :settings/subscribe! listeners, versioned
+  corrupt-safe EDN, trusted-workspaces.edn; [NEW] cordis/crash_capsule.clj
+  (0600 argument-free backtraces); implement --safe-mode/--pristine + exit code
+  75 rollback in bin/cordis & cordis/main.clj; reconcile stale docs.
+- W2.5 Unified bin/check + PR CI + clj-kondo + Privacy-Safe Local Telemetry:
+  Upgrade harness_test.clj (--suite/--test/--list/--timeout/slowest-10/sharding);
+  unify .mjs/.py/services/*/infra/* suites in bin/check + .github/workflows/ci.yml;
+  add .clj-kondo/config.edn + *warn-on-reflection* gate; [NEW] llm/telemetry.clj
+  writing latency, nullable tokens, 10-value error taxonomy, and run-salted
+  same-as-previous? to a separate telemetry.sqlite3 DB (remote OTLP strictly
+  opt-in, DO_NOT_TRACK=1 honored, Virtual Threads).
+
+Wave 3 (P2 — Capability Multipliers):
+- W3.1 Bounded In-Process infer/map Frames ([NEW] plugins/llm/frames.clj):
+  In-process :llm/infer & :llm/map on Virtual Threads + Wave 1 :llm/complete! +
+  :llm/capabilities, JSON-Schema repair loops, shared cacheable view prefixes,
+  hierarchical {:calls :tokens :depth} budgets (no unsandboxed env.eval).
+  Upgrades rodeo/red-team.clj and enables optional fail-closed LLM approval
+  classification in W2.2.
+- W3.2 Prompt-Cache Anomaly Detection + Cost Budgets + Unfinished-Work:
+  :cache.anomaly (:shrunk/:stalled) events using Wave 1 persisted usage + prefix
+  fingerprints; :subagents/max-total-tokens & optional USD caps; unfinished-work
+  :request-context contributor for active/unawaited subagent_invocations
+  embedded in compaction_checkpoints.
+- W3.3 Standard SKILL.md + Ephemeral load_skill + Conditional Context Rules:
+  [NEW] llm/skills.clj (6-tier discovery, compact catalog, :barrier? true
+  ephemeral load_skill) + [NEW] llm/context-rules.clj (path/tool/file-type
+  declarative rules); optional :verify self-test on sandboxed tool.edn.
+- W3.4 Hash-Anchored Editing + Inline Change Viewer + JLine 3 TUI:
+  Line-windowed reads with revision + 4-hex line anchors alongside exact-text
+  edit; structured diff hunks in tool-outcome rendered inline in chat.js & TUI;
+  JLine 3 interactive composer (multiline, history, @path completion, in-place
+  tool cards).
+- W3.5 ACP Server + Sandboxed shell_run + General Fact/Memory Store + Data
+  Transfer + Versioned Onboarding:
+  [NEW] llm/acp.clj over :server/handler + :harness/events (Zed/Emacs); opt-in
+  llm/shell.clj (+ scoped persistent sessions gated by W2.1+W2.2); [NEW]
+  llm/memory.clj (facts + live file-SHA256/TTL staleness + viewer-diff alerts);
+  [NEW] llm/data-transfer.clj (transactional SQLite .backup archive +
+  :data-transfer/families slot for Rodeo); versioned (id, version) onboarding.
+
+Deferred / P3 Opt-In Extensions:
+- Optional LSP (with post-edit diagnostics), stdin-snapshot ast-grep structural
+  editing, DAP debugger plugins; harness-enforced missions & crash-safe SQLite
+  schedules; dev-only reconstructible self-modification (mutation journal +
+  commit-time clean-JVM replay probe + private Git snapshots + SHA-256 stale-
+  override skip); bounded cycle-safe Clojure value printer + read-only runtime
+  introspection; flake.nix/justfile dev shell; defer full Datalog & annealing
+  until P0-P2 mature.
+
+================================================================================
+7. EXPLICIT NON-GOALS (DO NOT PORT VERBATIM FROM AUTOLITH)
+================================================================================
+
+1. Slynk & live client-image self.eval (SBCL-specific; use opt-in loopback nREPL
+   if JVM dev REPL debugging is desired).
+2. SBCL condition-restart AI crash debugger (JVM exceptions unwind the stack;
+   use a read-only diagnostic subagent over crash capsules instead).
+3. S-expression wire codec (Cordis-Lean's authenticated HTTP/1.1 JSON + SSE
+   protocol is superior for browser/Swift/C# clients; adopt semantic guarantees
+   over HTTP/SSE).
+4. Unsandboxed env.eval / lisp.eval / skill.invoke (conflicts with Cordis-Lean's
+   mandatory OS sandbox; adopt only the sandbox-safe infer/map half of RLM).
+5. Custom Emacs-only socket protocol (ACP + MCP give broader editor coverage).
+6. SHA-256-only release verification & default-on remote telemetry (never
+   downgrade Cordis-Lean's dual-cryptographic updater or CJI privacy defaults).
+
+================================================================================
+8. VERIFICATION PLAN (WAVE 1)
+================================================================================
+
+New Automated Test Suites (under impl/application/plugins/llm/test/, wired into
+harness_test.clj -main):
+1. provider_retry_test.clj:
+   - Retries 429 (Retry-After), 503, ConnectException, pre-output :idle-timeout,
+     and Rodeo SSE error frames with :retryable true.
+   - Verifies ZERO retries after first emitted text/reasoning/tool-preparing delta.
+   - Verifies immediate cancellation during retry backoff on (:stop! control).
+   - Verifies :llm/capabilities across OpenAI, OpenRouter+Claude, generic OpenAI,
+     and Rodeo gateway (including provider_state reset).
+2. compaction_test.clj:
+   - Verifies :usage & :admission persistence on messages across turns & /fork.
+   - Verifies anchored token estimation vs fallback on system/tool hash change.
+   - Verifies :request-context priority budgeting, :next-request one-shots,
+     provider-specific suffix rendering (no "developer" role on Anthropic/Rodeo),
+     and payload-free diagnostics.
+   - Verifies cold-cache precompaction never mutates SQLite rows and never runs
+     on a warm cache.
+   - Verifies submit_compaction checkpoints, (unsubstantiated) stamping, 2-turn
+     verbatim tail preserving tool batches, /fork preservation, Rodeo
+     provider_state reset, and 3-tier emergency recovery + recovery_audit_json.
+3. tool_waves_test.clj:
+   - Verifies parallel execution of 4 :read-only? true tools via CountDownLatch
+     with strict wire-order SQLite persistence.
+   - Verifies sequential serialization of mutating, :barrier? true, and shared
+     :concurrency-key tools + crash-recovery safety.
+   - Verifies storm withholding (12 identical calls & A-B-A-B oscillation),
+     :read-only? exemption, retry failure-diff, and default root max-turns.
+   - Verifies :mechanics auto-correction (kebab/snake case, stringified scalars),
+     Levenshtein hints, and JSON call skeletons.
+   - Verifies tool-outputs.clj sibling-dir spilling, stderr-biased head/tail
+     sampling on failure, and read_tool_output offset/search/path confinement.
+
+Regression Commands:
+  ./bin/check                                    # Full Lean + host + plugin gate
+  clojure -Srepro -M:plugin-test                 # Fast Wave 1 iteration loop
+  (cd services/inference-gateway && npm test)    # If gateway policy.ts updated
+
+Manual Verification:
+  Run ./bin/cordis with a lowered :llm/context-window (e.g. 16000) across a
+  multi-tool conversation; verify 80% compaction fires cleanly without error,
+  /fork retains original full DAG history, >8 KiB stderr failure outputs show
+  head+tail with stack trace intact and open via read_tool_output, and 3+
+  batched read tools execute concurrently.
+
+================================================================================
+OPEN DEFAULTS TO CONFIRM BEFORE EXECUTING WAVE 1
+================================================================================
+1. Default root max-turns: 40 (or 60?) via :llm/max-root-turns.
+2. Include optional context_window/max_output_tokens addition in
+   services/inference-gateway/src/core/policy.ts in Wave 1 alongside client
+   fallbacks in provider/rodeo.clj.
+3. Migrate rodeo/cases.clj & rodeo/next-steps.clj dynamic prompt contributors
+   onto :request-context at the end of Wave 1 (lockstep), or leave on :scope
+   until Wave 2.

@@ -1,0 +1,9 @@
+/.lake/
+/.cpcache/
+/proofs/.lake/
+**/.cpcache/
+.DS_Store
+/dist/
+
+__pycache__/
+*.pyc

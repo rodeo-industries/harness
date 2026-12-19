@@ -1,0 +1,51 @@
+#!/bin/bash
+# A clean room for the live canvas. Only this manifest loads its tools and web assets.
+set -euo pipefail
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+mode=desktop
+settings=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --browser) mode=browser ;;
+    --settings)
+      [[ $# -ge 2 && -f "$2" && -r "$2" ]] || { echo "Expected a readable OpenAI-compatible Cordis settings file." >&2; exit 2; }
+      settings=$2
+      shift ;;
+    --help|-h) echo "Usage: bin/cordis-live [--browser] [--settings FILE]"; exit 0 ;;
+    *) echo "Unexpected argument $1. See bin/cordis-live --help." >&2; exit 2 ;;
+  esac
+  shift
+done
+if [[ "$mode" == desktop && "$(uname -s)" != Darwin ]]; then mode=browser; fi
+
+umask 077
+session=$(mktemp -d "${TMPDIR:-/tmp}/cordis-live.XXXXXXXX")
+trap 'rm -rf -- "$session"' EXIT INT TERM
+mkdir -p "$session/workspace"
+export CORDIS_WORKSPACE="$session/workspace"
+export CORDIS_CONVERSATIONS_FILE="$session/conversations.sqlite3"
+export CORDIS_SERVER_STORE_PATH="$CORDIS_CONVERSATIONS_FILE"
+export CORDIS_SETTINGS_FILE="$session/settings.edn"
+unset CORDIS_SERVER_TOKEN CORDIS_DESKTOP_TOKEN CORDIS_CLIENT_TOKEN_FILE CORDIS_PLUGIN_PATH CORDIS_WAIT_FOR_FILE
+provider=llm/live-ui/local
+if [[ -n "$settings" ]]; then
+  # Keep changes made with the model picker local to this session.
+  cp -- "$settings" "$CORDIS_SETTINGS_FILE"
+  provider=llm/provider/openai
+  echo "Using the configured model. Prompts and canvas content may be sent to it." >&2
+fi
+plugins=(settings llm/libraries llm/common llm/provider llm/sqlite llm/events
+         llm/threads llm/compaction llm/runs llm/attachments llm/server
+         llm/http-server llm/gui llm/live-ui "$provider")
+args=(--)
+if [[ "$mode" == browser ]]; then
+  plugins+=(llm/server-owner)
+  args+=(--print-browser-url --host 127.0.0.1 --port 0)
+fi
+# Wrap the selected runner only in this opt-in manifest.
+plugins+=(llm/live-ui/host)
+# The server prints the one-use browser URL on stderr. Suppress its machine
+# handshake on stdout, which includes credentials for a native client.
+ids=()
+for plugin in "${plugins[@]}"; do ids+=("cordis/plugins/$plugin"); done
+"$root/bin/cordis" "${ids[@]}" "${args[@]}" >/dev/null

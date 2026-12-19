@@ -1,0 +1,70 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    printf '%s\n' \
+        'Usage: cordis [--workspace PATH] [PLUGIN-ID ...] [--plugins-fd FD] [-- ARG ...]' \
+        '       cordis [--workspace PATH] --startup-plugin ID [ARG ...]'
+}
+
+startup=cordis/plugins/startup
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --workspace)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                usage >&2
+                exit 2
+            fi
+            export CORDIS_WORKSPACE="$2"
+            shift 2
+            ;;
+        --workspace=*)
+            ws=${1#--workspace=}
+            if [ -z "$ws" ]; then
+                usage >&2
+                exit 2
+            fi
+            export CORDIS_WORKSPACE="$ws"
+            shift
+            ;;
+        --startup-plugin)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                usage >&2
+                exit 2
+            fi
+            startup=$2
+            shift 2
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
+# Resolve the checkout's dependencies, launcher JVM, and Cordis base plugins dir from deps.edn.
+# Exec from the caller's directory so relative plugin paths and FDs work.
+runtime=$(
+    cd "$root"
+    clojure -Srepro -M \
+        -e '(require (quote [clojure.java.io :as io])) (let [app-src (.getParentFile (io/file (io/resource "cordis.clj"))) base-plugins (.getCanonicalPath (io/file (.getParentFile app-src) "plugins"))] (run! println [(System/getProperty "java.home") (.feature (Runtime/version)) (System/getProperty "java.class.path") base-plugins]))'
+)
+runtime_tail=$(printf '%s\n' "$runtime" | awk 'NF { lines[n++] = $0 } END { for (i = (n > 4 ? n - 4 : 0); i < n; i++) print lines[i] }')
+{
+    IFS= read -r java_home
+    IFS= read -r java_feature
+    IFS= read -r classpath
+    IFS= read -r base_plugins
+} <<EOF
+$runtime_tail
+EOF
+
+export CORDIS_PLUGIN_PATH="$root/impl/application/plugins:$base_plugins${CORDIS_PLUGIN_PATH+:$CORDIS_PLUGIN_PATH}"
+if [ "${java_feature:-0}" -ge 22 ] 2>/dev/null; then
+    exec "$java_home/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classpath" clojure.main -m cordis.main "$startup" "$@"
+fi
+exec "$java_home/bin/java" -cp "$classpath" clojure.main -m cordis.main "$startup" "$@"

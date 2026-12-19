@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
+cd "$root"
+
+plugin_flags=""
+for arg in "$@"; do
+    case "$arg" in
+        --native)
+            plugin_flags="$plugin_flags $arg"
+            ;;
+        --all)
+            plugin_flags="--native"
+            ;;
+        -h|--help)
+            printf '%s\n' \
+                'Usage: bin/check [--native] [--all]' \
+                'Runs the Cordis LLM harness plugin test suite against the pinned cordis-impl dependency.' \
+                '(Cordis core/host Lean proofs and unit tests live in cordis-impl.)'
+            exit 0
+            ;;
+        *)
+            printf 'Unknown option: %s\n' "$arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+echo "==> Cordis LLM harness plugin test suite"
+# shellcheck disable=SC2086
+clojure -Srepro -M:plugin-test $plugin_flags

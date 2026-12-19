@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video &amp; Transcript</title>
+  <link rel="stylesheet" href="/video-viewer.css">
+</head>
+<body>
+  <div id="app" class="viewer">
+    <section class="player-pane" aria-label="Video player">
+      <div class="video-stage">
+        <video id="video" preload="metadata" playsinline></video>
+      </div>
+      <div class="scrubber-wrap">
+        <div id="diarization-track" class="diarization-track" aria-label="Speaker timeline"></div>
+        <input id="scrubber" class="scrubber" type="range" min="0" max="1000" value="0" step="0.1" aria-label="Seek video">
+      </div>
+      <div class="transport">
+        <button id="btn-back" type="button" title="Back 5 seconds (J)">−5s</button>
+        <button id="btn-play" type="button" class="primary" title="Play / Pause (Space)">Play</button>
+        <button id="btn-fwd" type="button" title="Forward 5 seconds (L)">+5s</button>
+        <span id="timecode" class="timecode">00:00:00.000 / 00:00:00.000</span>
+        <select id="speed" aria-label="Playback speed">
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="status-banner hidden" id="status-banner" role="status" aria-live="polite">
+      <div class="status-row">
+        <span id="status-label">Preparing transcription…</span>
+        <div class="status-actions">
+          <button id="btn-download-models" type="button" class="hidden">Download Models</button>
+          <button id="btn-retry" type="button" class="hidden">Retry</button>
+          <button id="btn-cancel" type="button" class="hidden">Cancel</button>
+          <button id="btn-close" type="button" class="hidden">Close</button>
+        </div>
+      </div>
+      <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+    </section>
+
+    <section class="transcript-pane" aria-label="Diarized transcript">
+      <div class="transcript-toolbar">
+        <input id="search-input" type="search" placeholder="Filter transcript…" aria-label="Filter transcript">
+        <select id="speaker-filter" aria-label="Filter by speaker">
+          <option value="">All speakers</option>
+        </select>
+        <button id="btn-follow" type="button" class="hidden">Jump to current time</button>
+      </div>
+      <div id="transcript-list" class="transcript-list"></div>
+    </section>
+  </div>
+  <dialog id="rename-speaker" tabindex="-1" aria-labelledby="rename-speaker-title">
+    <form method="dialog">
+      <h2 id="rename-speaker-title">Rename speaker</h2>
+      <label>Speaker name <input id="speaker-name" maxlength="80" required></label>
+      <div class="rename-actions">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/video-viewer.js"></script>
+</body>
+</html>

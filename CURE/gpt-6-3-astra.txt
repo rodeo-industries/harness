@@ -1,0 +1,53 @@
+Cordis and Autolith harness comparison
+
+Identify which features of [Autolith 0.76.0](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/VERSION#L1) would address gaps in [Cordis at 2ddb5d4](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/README.md). The strongest case is keeping long conversations usable after the next model request exceeds a limit.
+
+# What the comparison covers
+
+This comparison pairs each Autolith mechanism with the corresponding Cordis behavior. Four offline probes used synthetic data to check the Cordis paths below. The budget comparison comes from source inspection. We did not run Autolith or compare model quality, speed or cost.
+
+# Features to consider
+
+## 1. Conversation checkpoints and request limits
+
+**Autolith** keeps a [structured checkpoint with source references](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/conversation/continuation.lisp#L3-L44) and [recent exchanges](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/conversation/compaction-tail.lisp#L3-L53). Its [acceptance test](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/tests/compaction/acceptance-tests.lisp#L125-L166) checks that the next request fits before the checkpoint replaces the previous view.
+
+**Cordis** [rebuilds model input from saved history](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/runs.clj#L648-L690). The [Rodeo gateway](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/services/inference-gateway/src/core/limits.ts#L3-L8) accepted 512 messages. The next prompt in the probe produced 513 messages in just 21,864 bytes and failed validation.
+
+**Feature to borrow.** Automatically compact older history and check the resulting request against the selected provider’s limits. Keep the original messages available and preserve active corrections and recent exchanges verbatim.
+
+## 2. Tool outcomes
+
+**Autolith** [records success and outcome category separately](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/tools/registry.lisp#L392-L446). It [distinguishes a call that never ran from an operation that failed](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/tools/registry.lisp#L563-L585).
+
+**Cordis** retains the status in the result text. The [Rodeo adapter](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/provider/rodeo.clj#L466-L470) set `is_error` only for `failed` and `error`. The probe found that `timed_out`, `invalid_arguments` and `unconfirmed` all returned false.
+
+**Feature to borrow.** Carry the outcome category through to the model so it can distinguish a skipped call, a failed action and an action whose effect remains uncertain.
+
+## 3. Image support for the selected model
+
+**Autolith** checks whether a request contains images when its [Copilot Auto route selects a model and adapter](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/provider/copilot/auto.lisp#L85-L116). This example applies to that route.
+
+**Cordis** applies a child’s model override [when sending the request](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/provider/openai.clj#L718-L734), while the [OpenAI-compatible image check](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/provider/openai.clj#L385-L395) uses the endpoint default. The probe reproduced both a false positive and a false negative. [Rodeo already honors the override](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/provider/rodeo.clj#L397-L413).
+
+**Feature to borrow.** Check image support against the model that will receive the request, including for delegated work.
+
+## 4. Verification against current evidence
+
+**Autolith** can [recheck the inputs to completed checks and reviews before accepting a mission](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/application/mission-gates.lisp#L328-L388). A change to the evidence can reopen a check.
+
+**Cordis** checks file consistency during [document promotion](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/rodeo/document-workflow.clj#L936-L1013). In the simulated review, a pass, a missing verdict and a failed reviewer all returned a completed workflow with the draft listed for promotion.
+
+**Feature to borrow.** Tie verification to the version that passed. A draft can stay available while its review remains unverified.
+
+## 5. Shared budgets across agents
+
+**Autolith** [reserves a turn before dispatch and settles usage once](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/application/mission-inference.lisp#L23-L108). Its [concurrency tests](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/tests/mission/inference-tests.lisp#L97-L165) check that two workers cannot spend the same final turn. [Resuming a mission](https://github.com/lambda-symbolics/autolith/blob/aee0d0c381ab2918fcae5ecc517fc4e758c501b4/src/application/mission.lisp#L458-L470) preserves its budget.
+
+**Cordis** already [shares limits among subagents](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/subagents.clj#L157-L189). Those counters live in memory under a run ID. A new run can start with fresh counters. The [message writer](https://github.com/rodeo-industries/harness/blob/2ddb5d4a466027c4a9b590a8068d67f33f454714/impl/application/plugins/llm/sqlite.clj#L646-L664) also omits provider usage totals.
+
+**Feature to borrow.** Share one durable account of model calls and active time across the original request, its children and retries. Cordis would keep spending estimates advisory, unlike Autolith’s optional token limits.
+
+# Open questions
+
+There are no open questions for this comparison.

@@ -1,0 +1,9 @@
+{:paths []
+ :deps {org.clojure/clojure {:mvn/version "1.12.4"}
+        org.clojure/data.json {:mvn/version "2.5.2"}
+        org.xerial/sqlite-jdbc {:mvn/version "3.54.1.0"}}
+ :aliases {:test {:extra-paths ["test"]
+                  :extra-deps {cordis/application {:git/url "https://github.com/rodeo-industries/cordis-impl.git"
+                                                   :git/sha "0be4f7fdfd83a0f095c3e3a81a524dabe9cafcab"
+                                                   :deps/root "impl/application"}}
+                  :main-opts ["-m" "harness-test"]}}}

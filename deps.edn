@@ -1,0 +1,8 @@
+{:paths ["impl/application/plugins"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.4"}
+        cordis/application {:git/url "https://github.com/rodeo-industries/cordis-impl.git"
+                            :git/sha "0be4f7fdfd83a0f095c3e3a81a524dabe9cafcab"
+                            :deps/root "impl/application"}}
+ :aliases {:plugin-test {:extra-paths ["impl/application/plugins/llm/test"]
+                         :main-opts ["-m" "harness-test"]}
+           :local-cordis {:override-deps {cordis/application {:local/root "../cordis-impl/impl/application"}}}}}

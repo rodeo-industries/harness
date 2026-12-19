@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
+cd "$root"
+exec clojure -Srepro -M -e '
+(require (quote [clojure.java.io :as io]))
+(let [app-src (.getParentFile (io/file (io/resource "cordis.clj")))
+      core-src (.getParentFile (.getParentFile (io/file (io/resource "cordis/core.clj"))))
+      base-plugins (io/file (.getParentFile app-src) "plugins")]
+  (run! println [(.getCanonicalPath core-src)
+                 (.getCanonicalPath app-src)
+                 (.getCanonicalPath base-plugins)
+                 (System/getProperty "java.class.path")]))'

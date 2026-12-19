@@ -1,0 +1,730 @@
+/* Connected Accounts / Integrations extension (served via :web/extensions). */
+
+/* ---------- Sidebar trigger ---------- */
+
+.integrations-trigger.sidebar-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  margin: 0 0 10px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink, #141413);
+  font: 500 15px/1.2 var(--sans, "Inter", system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif);
+  text-align: left;
+  white-space: nowrap;
+  transition: background 0.15s var(--ease, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.integrations-trigger.sidebar-link:hover:enabled {
+  background: var(--surface, var(--tint, #f5f5f4));
+}
+
+/* Suppress any legacy mask ::before icon from presentation CSS when the inline SVG icon is present. */
+#sidebar #open-integrations.integrations-trigger.sidebar-link:has(> .integrations-icon)::before {
+  display: none;
+}
+
+#sidebar #open-integrations.integrations-trigger.sidebar-link[aria-current="page"],
+#sidebar #open-integrations.integrations-trigger.sidebar-link.on {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.integrations-trigger .integrations-icon {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.integrations-trigger .lbl {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.integrations-trigger .on-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  margin-left: auto;
+  background: #34c759;
+  box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.22);
+}
+
+.integrations-trigger .on-dot[data-status="pending"] {
+  background: #d58a1d;
+  box-shadow: 0 0 0 3px rgba(213, 138, 29, 0.25);
+}
+
+@media (min-width: 901px) {
+  body.sidebar-collapsed #open-integrations.integrations-trigger.sidebar-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    height: auto;
+    min-height: 54px;
+    padding: 9px 2px 7px;
+    border-radius: 11px;
+    text-align: center;
+  }
+
+  body.sidebar-collapsed #open-integrations.integrations-trigger .integrations-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  body.sidebar-collapsed #open-integrations.integrations-trigger .lbl {
+    display: block;
+    max-width: 100%;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+  }
+
+  body.sidebar-collapsed #open-integrations.integrations-trigger .on-dot {
+    position: absolute;
+    right: 26px;
+    top: 7px;
+    margin: 0;
+    box-shadow: 0 0 0 2px rgba(20, 30, 40, 0.45);
+  }
+}
+
+/* ---------- Connected Accounts modal ---------- */
+
+@keyframes integrations-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+#integrations-page {
+  --int-bg: var(--bg, var(--paper, #ffffff));
+  --int-surface: var(--surface, var(--tint, #f5f5f4));
+  --int-surface-2: var(--surface-2, var(--surface-subtle, #ebebe8));
+  --int-line: var(--line, var(--rule, #e3e3e0));
+  --int-line-soft: var(--line-soft, #eeeeeb);
+  --int-ink: var(--ink, #141413);
+  --int-ink-2: var(--ink-2, var(--ink-secondary, #3b3b38));
+  --int-muted: var(--muted, #6e6e69);
+  --int-faint: var(--faint, #a3a39d);
+  --int-good: var(--good, var(--ok, #2f7d4f));
+  --int-warn: var(--warn, #9a6a12);
+  --int-danger: var(--danger, #b3352c);
+  --int-danger-soft: var(--danger-soft, #fbe9e7);
+  --int-info: var(--info, #3f5ea8);
+  --int-info-soft: var(--info-soft, #e9eef9);
+  --int-focus: var(--focus, #4a6fd8);
+  --int-focus-soft: var(--focus-soft, rgba(74, 111, 216, 0.16));
+  --int-paper-shadow: var(--paper-shadow, 0 1px 2px rgba(20, 20, 19, 0.06), 0 4px 16px rgba(20, 20, 19, 0.07));
+  --int-paper-hi: var(--paper-hi, 0 2px 4px rgba(20, 20, 19, 0.06), 0 12px 34px rgba(20, 20, 19, 0.14));
+  --int-ease: var(--ease, cubic-bezier(0.2, 0, 0, 1));
+
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--int-bg);
+  color: var(--int-ink);
+  font-family: var(--sans, "Inter", system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif);
+}
+
+#integrations-page[hidden] {
+  display: none;
+}
+
+#integrations-page,
+#integrations-page *,
+#integrations-page *::before,
+#integrations-page *::after {
+  box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #integrations-page {
+    --int-bg: var(--bg, var(--paper, #131312));
+    --int-surface: var(--surface, var(--tint, #1c1c1b));
+    --int-surface-2: var(--surface-2, var(--surface-subtle, #262624));
+    --int-line: var(--line, var(--rule, #2d2d2b));
+    --int-line-soft: var(--line-soft, #232321);
+    --int-ink: var(--ink, #f1f1ee);
+    --int-ink-2: var(--ink-2, var(--ink-secondary, #d2d2cd));
+    --int-muted: var(--muted, #9c9c96);
+    --int-faint: var(--faint, #6c6c67);
+    --int-good: var(--good, var(--ok, #7cc596));
+    --int-warn: var(--warn, #e2b458);
+    --int-danger: var(--danger, #f08a80);
+    --int-danger-soft: var(--danger-soft, #331a18);
+    --int-info: var(--info, #9db4ee);
+    --int-info-soft: var(--info-soft, #1c2438);
+    --int-focus: var(--focus, #8aa6f0);
+    --int-focus-soft: var(--focus-soft, rgba(138, 166, 240, 0.2));
+    --int-paper-shadow: var(--paper-shadow, 0 0 0 1px rgba(255, 255, 255, 0.07), 0 6px 18px rgba(0, 0, 0, 0.42));
+    --int-paper-hi: var(--paper-hi, 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 38px rgba(0, 0, 0, 0.55));
+  }
+}
+
+[data-theme="dark"] #integrations-page {
+  --int-bg: var(--bg, var(--paper, #131312));
+  --int-surface: var(--surface, var(--tint, #1c1c1b));
+  --int-surface-2: var(--surface-2, var(--surface-subtle, #262624));
+  --int-line: var(--line, var(--rule, #2d2d2b));
+  --int-line-soft: var(--line-soft, #232321);
+  --int-ink: var(--ink, #f1f1ee);
+  --int-ink-2: var(--ink-2, var(--ink-secondary, #d2d2cd));
+  --int-muted: var(--muted, #9c9c96);
+  --int-faint: var(--faint, #6c6c67);
+  --int-good: var(--good, var(--ok, #7cc596));
+  --int-warn: var(--warn, #e2b458);
+  --int-danger: var(--danger, #f08a80);
+  --int-danger-soft: var(--danger-soft, #331a18);
+  --int-info: var(--info, #9db4ee);
+  --int-info-soft: var(--info-soft, #1c2438);
+  --int-focus: var(--focus, #8aa6f0);
+  --int-focus-soft: var(--focus-soft, rgba(138, 166, 240, 0.2));
+  --int-paper-shadow: var(--paper-shadow, 0 0 0 1px rgba(255, 255, 255, 0.07), 0 6px 18px rgba(0, 0, 0, 0.42));
+  --int-paper-hi: var(--paper-hi, 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 38px rgba(0, 0, 0, 0.55));
+}
+
+#integrations-page:focus {
+  outline: none;
+}
+
+.integrations-panel {
+  width: min(100%, 1180px);
+  margin-inline: auto;
+  padding: 28px 42px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.integrations-header {
+  height: auto;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 14px 0 0;
+  padding: 0;
+  border-bottom: 0;
+  flex: none;
+}
+
+.integrations-header-text {
+  min-width: 0;
+}
+
+#integrations-page .integrations-header h1 {
+  margin: 0;
+  font-family: var(--serif, "Newsreader", Georgia, serif);
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--int-ink);
+  white-space: normal;
+  overflow: visible;
+}
+
+.integrations-intro {
+  margin: 6px 0 0;
+  color: var(--int-muted);
+  font-size: 14px;
+  line-height: 1.48;
+  max-width: 68ch;
+}
+
+.integrations-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.integrations-status,
+.integrations-error {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.integrations-status {
+  color: var(--int-muted);
+}
+
+.integrations-error {
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--int-danger-soft);
+  color: var(--int-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Provider cards (mock .tile parity) ---------- */
+
+.integrations-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.integration-card {
+  border: 1px solid var(--int-line);
+  border-radius: 12px;
+  background: var(--int-bg);
+  box-shadow: none;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .integrations-panel {
+    padding: 12px 16px 48px;
+  }
+  .integrations-header {
+    margin-top: 6px;
+  }
+  #integrations-page .integrations-header h1 {
+    font-size: 28px;
+  }
+  .integrations-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.integration-card-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.integration-card-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--int-surface);
+  color: var(--int-ink-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.integration-card-icon svg {
+  display: block;
+}
+
+.integration-card-header h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.006em;
+  color: var(--int-ink);
+  min-width: 0;
+}
+
+.integration-card-header .integration-badge {
+  margin-left: auto;
+  flex: none;
+}
+
+.integration-desc {
+  margin: 0;
+  flex: 1;
+  font-size: 13.5px;
+  color: var(--int-muted);
+  line-height: 1.5;
+}
+
+.integration-card-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--int-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.integration-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--int-muted);
+  line-height: 1.48;
+}
+
+.integration-unconfigured {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.integration-setup {
+  font-size: 12.5px;
+  color: var(--int-muted);
+}
+
+.integration-setup summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 500;
+  color: var(--int-ink-2);
+  border-radius: 6px;
+  padding: 2px 0;
+  transition: color 0.15s var(--int-ease);
+}
+
+.integration-setup summary:hover {
+  color: var(--int-ink);
+}
+
+.integration-setup summary:focus-visible,
+.integration-pending a:focus-visible {
+  outline: 2px solid var(--int-focus);
+  outline-offset: 2px;
+}
+
+.integration-setup code {
+  display: block;
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--int-line-soft);
+  background: var(--int-surface);
+  color: var(--int-ink);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- v31 status indicators (dot + plain word) & square tags ---------- */
+
+.integration-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--int-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.integration-badge[class*="status-"]::before,
+.integration-badge.warn::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.integration-badge.status-good {
+  color: var(--int-good);
+}
+
+.integration-badge.status-warn,
+.integration-badge.warn {
+  color: var(--int-warn);
+}
+
+.integration-badge.status-danger {
+  color: var(--int-danger);
+}
+
+.integration-badge.status-pending {
+  color: var(--int-info);
+}
+
+.integration-badge.status-muted {
+  color: var(--int-muted);
+}
+
+.integration-badge.status-muted::before {
+  background: var(--int-faint);
+}
+
+.integration-badge.tag {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--int-surface-2);
+  color: var(--int-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.integration-badge.tag.default {
+  font-weight: 600;
+  color: var(--int-ink);
+}
+
+/* ---------- Account rows ---------- */
+
+.integration-accounts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.integration-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--int-line-soft);
+  background: var(--int-surface);
+  flex-wrap: wrap;
+  transition: background 0.15s var(--int-ease), border-color 0.15s var(--int-ease);
+}
+
+.integration-account:first-child {
+  margin-top: 0;
+}
+
+.integration-account-meta {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.integration-account-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--int-ink);
+}
+
+.integration-account-email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.integration-account-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--int-muted);
+}
+
+.integration-account-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.integration-confirm-text {
+  font-size: 12.5px;
+  color: var(--int-danger);
+  font-weight: 500;
+}
+
+/* ---------- Connect form (.field inputs + buttons) ---------- */
+
+.integration-connect-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#integrations-page .integration-connect-form input,
+#integrations-page .integration-connect-form select {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--int-line);
+  border-radius: 9px;
+  background: var(--int-bg);
+  color: var(--int-ink);
+  font-size: 13.5px;
+  min-width: 0;
+  width: auto;
+  transition: border-color 0.15s var(--int-ease), box-shadow 0.15s var(--int-ease);
+}
+
+#integrations-page .integration-connect-form input {
+  flex: 1 1 160px;
+}
+
+#integrations-page .integration-connect-form input::placeholder {
+  color: var(--int-faint);
+}
+
+#integrations-page .integration-connect-form input:focus,
+#integrations-page .integration-connect-form select:focus {
+  outline: none;
+  border-color: var(--int-focus);
+  box-shadow: 0 0 0 3px var(--int-focus-soft);
+}
+
+/* ---------- Pending OAuth banner ---------- */
+
+.integration-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--int-info-soft);
+  color: var(--int-info);
+  font-size: 13px;
+}
+
+.integration-pending-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--int-info);
+}
+
+.integration-pending-text::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.integration-pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.integration-pending-link {
+  color: var(--int-info);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--int-info) 35%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s var(--int-ease);
+}
+
+.integration-pending-link:hover {
+  text-decoration-color: var(--int-info);
+}
+
+/* ---------- Modal buttons (v42q .btn / .btn.sm) ---------- */
+
+#integrations-page button.outline,
+#integrations-page button.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s var(--int-ease), border-color 0.15s var(--int-ease), color 0.15s var(--int-ease);
+}
+
+#integrations-page button.outline {
+  border: 1px solid var(--int-line);
+  background: var(--int-bg);
+  color: var(--int-ink);
+}
+
+#integrations-page button.outline:hover:enabled {
+  background: var(--int-surface);
+}
+
+#integrations-page button.primary {
+  border: 1px solid transparent;
+  background: var(--btn, var(--accent, #141413));
+  color: var(--on-btn, var(--on-button, #ffffff));
+}
+
+#integrations-page button.primary:hover:enabled {
+  background: var(--btn-hover, var(--button-hover, #2c2c29));
+}
+
+#integrations-page button.small {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+#integrations-page button.danger {
+  color: var(--int-danger);
+}
+
+#integrations-page button.danger:hover:enabled {
+  background: var(--int-danger-soft);
+  border-color: color-mix(in srgb, var(--int-danger) 35%, transparent);
+}
+
+#integrations-page button.danger.confirm {
+  border-color: color-mix(in srgb, var(--int-danger) 45%, transparent);
+  background: var(--int-danger-soft);
+  color: var(--int-danger);
+  font-weight: 600;
+}
+
+#integrations-page button.danger.confirm:hover:enabled {
+  border-color: transparent;
+  background: var(--int-danger);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .integrations-trigger.sidebar-link,
+  .integration-card,
+  .integration-setup summary,
+  .integration-account,
+  #integrations-page .integration-connect-form input,
+  #integrations-page .integration-connect-form select,
+  .integration-pending-link,
+  #integrations-page button.outline,
+  #integrations-page button.primary {
+    animation: none !important;
+    transition: none !important;
+  }
+}

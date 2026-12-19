@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cordis</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/v1/presentation/assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="256x256" href="/v1/presentation/assets/icon-512.png">
+  <link rel="apple-touch-icon" href="/v1/presentation/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="chat.css">
+  <script defer src="vendor/markdown-it.umd.min.js"></script>
+  <script defer src="browser-client.js"></script>
+  <script defer src="chat.js"></script>
+</head>
+<body>
+  <aside id="sidebar" aria-label="Conversations">
+    <div class="sidebar-top">
+      <div id="wordmark" class="wordmark">Cordis</div>
+      <div class="sidebar-acts">
+        <div id="sidebar-header-slot" class="cordis-slot" hidden></div>
+        <span id="collapse-sidebar" class="sidebar-icon-btn" role="button" tabindex="0" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true" data-tip="Expand sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg></span>
+      </div>
+    </div>
+    <button id="new-thread" class="outline action" data-tip="New thread"><span class="new-thread-icon" aria-hidden="true">＋</span> <span id="new-thread-label" class="lbl">New thread</span></button>
+    <div id="sidebar-nav-slot" class="cordis-slot" hidden></div>
+    <h2 id="thread-list-label">Threads</h2>
+    <nav id="threads" aria-label="Saved threads"></nav>
+    <div id="sidebar-footer-slot" class="cordis-slot" hidden></div>
+  </aside>
+  <button id="scrim" aria-label="Close thread list" hidden></button>
+  <main>
+    <header>
+      <button id="toggle-threads" aria-label="Open sidebar" aria-controls="sidebar" aria-expanded="false">Threads</button>
+      <h1 id="title">New thread</h1>
+      <div id="header-context-slot" class="cordis-slot" hidden></div>
+      <div id="header-actions-slot" class="cordis-slot" hidden></div>
+      <button id="choose-model" class="outline action" aria-haspopup="dialog"><span id="model-name">Choose model</span> <span class="model-chevron" aria-hidden="true">⌄</span></button>
+    </header>
+    <section id="reading" aria-label="Conversation">
+      <div id="transcript"></div>
+    </section>
+    <div id="workspace-view-slot" class="cordis-slot" hidden></div>
+    <footer id="chat-footer">
+      <h1 id="home-greeting" hidden></h1>
+      <div id="notice" role="status" hidden></div>
+      <div id="recovery" hidden>
+        <span id="pending-label">A prompt is waiting for a reply.</span>
+        <button id="retry" class="link action">Retry reply</button>
+        <button id="reload" class="link action" hidden>Reopen thread</button>
+        <button id="fork-root" class="link action" hidden>Fork from start</button>
+      </div>
+      <form id="composer">
+        <div id="drop-hint" hidden>Drop files to attach</div>
+        <div id="composer-scope-slot" class="cordis-slot" hidden></div>
+        <div id="draft-files" class="attachments" role="group" aria-label="Files to send" hidden></div>
+        <div id="upload" hidden>
+          <div id="upload-label" role="status"></div>
+          <progress id="upload-progress" aria-labelledby="upload-label"></progress>
+        </div>
+        <div id="composer-status-slot" class="cordis-slot" hidden></div>
+        <textarea id="draft" aria-label="Message" placeholder="Write a message…" rows="1"></textarea>
+        <div class="compose-tools"><button id="attach" class="outline action" aria-label="Attach files" aria-keyshortcuts="Meta+O" title="Attach files (⌘O)" type="button" hidden></button><span id="send-hint">⌘ Return to send</span><div id="composer-actions-slot" class="cordis-slot" hidden></div><button id="send" class="primary" type="submit" aria-label="Send" title="Send"><span aria-hidden="true">Send ↑</span></button><button id="stop" class="primary" type="button" hidden>Stop</button></div>
+      </form>
+      <div id="home-below-slot" class="cordis-slot" hidden></div>
+    </footer>
+  </main>
+  <dialog id="model-dialog" aria-labelledby="model-title" tabindex="-1">
+    <form id="model-form">
+      <h2 id="model-title">Choose model</h2>
+      <label for="model-id">Model ID</label>
+      <input id="model-id" type="text" required autocomplete="off" spellcheck="false">
+      <button type="button" id="discover" class="link">Discover models</button>
+      <div id="catalog" role="listbox" aria-label="Discovered models"></div>
+      <p id="catalog-status" role="status" hidden></p>
+      <div class="buttons"><button type="button" class="outline dismiss">Cancel</button><button class="primary" type="submit">Use model</button></div>
+    </form>
+  </dialog>
+  <dialog id="thread-dialog" aria-labelledby="thread-title" tabindex="-1">
+    <form id="thread-form">
+      <h2 id="thread-title">New thread</h2>
+      <label for="thread-name">Title (optional)</label>
+      <input id="thread-name" type="text" autocomplete="off">
+      <div class="buttons"><button type="button" class="outline dismiss">Cancel</button><button id="create" class="primary" type="submit">Create thread</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
