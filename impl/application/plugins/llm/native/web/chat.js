@@ -428,7 +428,7 @@ function showNavTip(el) {
   const label = (el.querySelector?.(".lbl")?.textContent || el.dataset?.tip || el.getAttribute?.("aria-label") || el.textContent || "").trim();
   if (!label) return hideNavTip();
   navTip.textContent = label;
-  const r = el.getBoundingClientRect();
+  const r = typeof el.zRect === "function" ? el.zRect() : el.getBoundingClientRect();
   navTip.style.left = (r.right + 12) + "px";
   navTip.style.top = (r.top + r.height / 2) + "px";
   navTip.classList.add("show");
